@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startPageService, GUI_PORT } from "../lib/gui-service.mjs";
+import { startPageService, GUI_PORT, migrationCandidatesForGroup, migrationCanFallback } from "../lib/gui-service.mjs";
 
 async function bootWithAuth(entries) {
   const dir = mkdtempSync(join(tmpdir(), "grok-pool-gui-"));
@@ -21,6 +21,23 @@ async function bootWithAuth(entries) {
   const post = (path, body) => fetch(base + path, { method: "POST", headers, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
   return { dir, server, base, ui, uiRes, cap, headers, get, post, close: () => new Promise((r) => server.close(r)) };
 }
+
+test("migration candidates prefer usable Console when Web is disabled, and unauthorized Web can fall back", async () => {
+  const ctx = await bootWithAuth({
+    "grok-web#x": { type: "api", key: "grok-sso", accountId: "x@example.com", metadata: { email: "x@example.com", sso: "web-token", disabled: true } },
+    "grok-console#x": { type: "api", key: "grok-sso", accountId: "x@example.com", metadata: { email: "x@example.com", sso: "console-token", disabled: false } },
+  });
+  try {
+    const group = (await ctx.get("/api/sso/accounts")).body.accounts[0];
+    const candidates = migrationCandidatesForGroup(group);
+    assert.equal(candidates[0].provider, "grok-console");
+    assert.equal(migrationCanFallback({ code: "unauthorized" }, 0, [{}, {}]), true);
+    assert.equal(migrationCanFallback({ code: "browser_verification" }, 0, [{}, {}]), false);
+    assert.equal(migrationCanFallback({ code: "unauthorized" }, 1, [{}, {}]), false);
+  } finally {
+    await ctx.close();
+  }
+});
 
 test("page has two pools: SSO 号池 + read-only Build 号池, no raw Build import tab", async () => {
   const ctx = await bootWithAuth({});

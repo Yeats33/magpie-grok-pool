@@ -494,9 +494,9 @@ function renderBuildAccounts() {
     .map((a) => {
       const ok = a.status === "有效" || a.status === "已配置";
       return `<div class="account">
-        <div class="avatar">${esc((a.email || "?").slice(0, 1).toUpperCase())}</div>
+        <div class="avatar">${esc((a.email || a.identity || "?").slice(0, 1).toUpperCase())}</div>
         <div class="account-main">
-          <div class="email">${esc(a.email || "(未命名)")} <span class="badge ${ok ? "ok" : "warn"}">${esc(a.status || "已配置")}</span></div>
+          <div class="email">${esc(a.email || a.identity || "(未命名)")} <span class="badge ${ok ? "ok" : "warn"}">${esc(a.status || "已配置")}</span></div>
           <div class="meta"><code>${esc(a.key)}</code>${a.expires ? ` · 到期 ${esc(fmtTime(new Date(a.expires).toISOString()))}` : ""}</div>
         </div>
         <span class="badge">只读</span>

@@ -13,6 +13,8 @@ import {
   parseImportText,
   parseInputLine,
   safeErrorMessage,
+  normalizeEmail,
+  stableAccountId,
 } from "./lib/common.mjs";
 import {
   WEB_BASE,
@@ -90,7 +92,7 @@ function successResult(provider, record) {
   return {
     type: "success",
     key: "grok-sso",
-    accountId: record.email || "Grok",
+    accountId: normalizeEmail(record.email) || stableAccountId(record.userId) || "Grok",
     name: record.email || "Grok",
     metadata: metadataFromRecord(provider, record),
   };
@@ -107,9 +109,7 @@ async function patchCurrentAuth(client, provider, auth, patch = {}) {
   md.updatedAt = new Date().toISOString();
   const next = { ...auth, metadata: md };
   if (JSON.stringify(next.metadata) === JSON.stringify(auth.metadata || {})) return;
-  try {
-    await client.auth.set({ path: { id: provider }, body: next });
-  } catch {}
+  await client.auth.set({ path: { id: provider }, body: next });
 }
 
 function authMethods(provider, validate) {
@@ -188,13 +188,16 @@ function authMethods(provider, validate) {
       return results;
     },
     same(a, b) {
-      const ea = String(a?.metadata?.email || a?.accountId || "").trim().toLowerCase();
-      const eb = String(b?.metadata?.email || b?.accountId || "").trim().toLowerCase();
-      if (ea && eb) return ea === eb;
+      const ea = normalizeEmail(a?.metadata?.email || a?.email || a?.accountId);
+      const eb = normalizeEmail(b?.metadata?.email || b?.email || b?.accountId);
+      if (ea || eb) return !!ea && !!eb && ea === eb;
+      const ua = stableAccountId(a?.metadata?.userId || a?.userId || a?.metadata?.uid || a?.uid);
+      const ub = stableAccountId(b?.metadata?.userId || b?.userId || b?.metadata?.uid || b?.uid);
+      if (ua || ub) return !!ua && !!ub && ua === ub;
       const sa = String(a?.metadata?.sso || "");
       const sb = String(b?.metadata?.sso || "");
-      if (sa && sb) return sa === sb;
-      return undefined;
+      if (sa || sb) return !!sa && !!sb && sa === sb;
+      return false;
     },
   };
 }
@@ -317,15 +320,32 @@ export const GrokConsolePlugin = async (ctx = {}, options = {}) => {
       },
       async usage(getAuth) {
         const auth = await getAuth();
-        const email = auth?.metadata?.email || auth?.accountId || "Grok Console";
-        // Console quota is served from grok.com's WorkOS dashboard; until that
-        // read is implemented we show the account without inventing windows.
-        return {
-          plan: "Grok Console",
-          user: email,
-          windows: [],
-          signIn: "kept",
-        };
+        const sso = String(auth?.metadata?.sso || "").trim();
+        const email = normalizeEmail(auth?.metadata?.email || auth?.accountId) || stableAccountId(auth?.metadata?.userId) || "Grok Console";
+        if (!sso) return { error: "缺少 Grok Console SSO", windows: [], signIn: "expired" };
+        if (auth?.metadata?.disabled === true) return { error: "该账号已停用", windows: [], signIn: "kept" };
+        try {
+          const session = await fetchWebSession(sso, { fresh: true, timeoutMs: 15000 });
+          if (!session.cursorMerged) return { error: "Grok Console 账号未关联 Console", windows: [], signIn: "expired" };
+          await patchCurrentAuth(ctx?.client, CONSOLE_PROVIDER, auth, {
+            email: session.email || auth?.metadata?.email,
+            userId: session.userId || auth?.metadata?.userId,
+            cursorMerged: true,
+          });
+          return {
+            plan: "Grok Console",
+            user: session.email || email,
+            windows: [],
+            signIn: "kept",
+          };
+        } catch (err) {
+          const expired = err?.code === "unauthorized" || err?.status === 401;
+          return {
+            error: safeErrorMessage(err) || "Grok Console 登录检查失败",
+            windows: [],
+            signIn: expired ? "expired" : "kept",
+          };
+        }
       },
     },
     provider: {

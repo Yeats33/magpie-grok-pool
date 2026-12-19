@@ -90,6 +90,32 @@ test("SSO list combines Web/Console channels and computes migration association;
   }
 });
 
+test("SSO import job runs and skips duplicate emails per channel without network", async () => {
+  const ctx = await bootWithAuth({
+    "grok-web#a": { type: "api", key: "grok-sso", accountId: "a@example.com", metadata: { email: "a@example.com", sso: "s1" } },
+    "grok-console#b": { type: "api", key: "grok-sso", accountId: "b@example.com", metadata: { email: "b@example.com", sso: "s2", cursorMerged: true } },
+  });
+  try {
+    for (const [channel, email] of [["web", "a@example.com"], ["console", "b@example.com"]]) {
+      const r = await ctx.post("/api/sso/import", { text: `${email}|pass|sso=fake`, channel });
+      assert.equal(r.status, 200);
+      let job;
+      for (let i = 0; i < 30; i++) {
+        await new Promise((res) => setTimeout(res, 50));
+        job = (await ctx.get("/api/sso/import/job?id=" + r.body.jobId)).body;
+        if (job.finished) break;
+      }
+      assert.equal(job.error, "");
+      assert.equal(job.finished, true);
+      assert.equal(job.done, 1);
+      assert.equal(job.items[0].status, "skipped");
+      assert.match(job.items[0].message, /跳过/);
+    }
+  } finally {
+    await ctx.close();
+  }
+});
+
 test("migration job skips existing Build email, records association and never duplicates grok keys", async () => {
   const future = Date.now() + 3600_000;
   const auth = {

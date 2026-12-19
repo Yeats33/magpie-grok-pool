@@ -4,7 +4,8 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync, mkdirSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  listAccounts, upsertAccount, removeAccount, setAccountDisabled, readPluginAuth, pluginAuthPath,
+  listAccounts, listAllAccounts, getAccountDetail, upsertAccount, removeAccount, setAccountDisabled,
+  readPluginAuth, pluginAuthPath, withMigrationStatus, markAccountMigrated,
 } from "../lib/pool.mjs";
 import { listGrokAccounts } from "../lib/build/store.mjs";
 
@@ -74,4 +75,49 @@ test("upsert uses client.auth.set with the exact pool key", async () => {
   assert.equal(writes[0].body.metadata.sso, "tok");
   await removeAccount(client, "grok-web", r.key);
   assert.equal(writes[1].remove.path.id, r.key);
+});
+
+
+test("withMigrationStatus joins Web/Console rows with Build accounts", () => {
+  const now = new Date().toISOString();
+  const accounts = [
+    { key: "grok-web#a", provider: "grok-web", email: "a@example.com", migratedKey: "grok#ka", migratedAt: now },
+    { key: "grok-console#a", provider: "grok-console", email: "A@example.com", migratedKey: "" },
+    { key: "grok-web#b", provider: "grok-web", email: "b@example.com", migratedKey: "grok#gone" },
+  ];
+  const build = [{ key: "grok", email: "a@example.com" }, { key: "grok#ka", email: "x@example.com" }];
+  const out = withMigrationStatus(accounts, build);
+  assert.equal(out[0].channel, "Web");
+  assert.equal(out[0].migrated, true);
+  assert.equal(out[0].migratedKey, "grok#ka");
+  assert.equal(out[0].migratedRecorded, true);
+  assert.equal(out[1].channel, "Console");
+  assert.equal(out[1].migrated, true);
+  assert.equal(out[1].migratedKey, "grok");
+  assert.equal(out[1].migratedByEmail, true);
+  // stale migratedKey whose Build account no longer exists is not treated as migrated
+  assert.equal(out[2].migrated, false);
+  assert.equal(out[2].migratedKey, "");
+});
+
+test("getAccountDetail, listAllAccounts and markAccountMigrated", async () => {
+  tempHome();
+  const w = await upsertAccount(null, "grok-web", { sso: "tok-w", email: "w@example.com", tier: "basic" });
+  const c = await upsertAccount(null, "grok-console", { sso: "tok-c", email: "c@example.com", cursorMerged: true });
+  const all = listAllAccounts();
+  assert.equal(all.length, 2);
+  const detail = getAccountDetail(w.key);
+  assert.equal(detail.provider, "grok-web");
+  assert.equal(detail.channel, "Web");
+  assert.equal(detail.sso, "tok-w");
+  assert.equal(detail.email, "w@example.com");
+  await markAccountMigrated(null, "grok-web", w.key, { buildKey: "grok#k1", buildEmail: "W@example.com" });
+  const after = listAccounts("grok-web")[0];
+  assert.equal(after.migratedKey, "grok#k1");
+  assert.equal(after.migratedEmail, "w@example.com");
+  assert.ok(after.migratedAt);
+  assert.equal(getAccountDetail(w.key).sso, "tok-w");
+  assert.equal(getAccountDetail(c.key).sso, "tok-c");
+  assert.throws(() => getAccountDetail("grok#x"), /invalid pool account key/);
+  await assert.rejects(() => markAccountMigrated(null, "grok-web", "grok#x", { buildKey: "grok" }), /invalid pool account key/);
 });

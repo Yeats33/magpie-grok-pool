@@ -131,3 +131,15 @@ td.node { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-spa
 .pool-empty { padding:16px; text-align:center; opacity:.7; }
 .tab-panel .hero { margin-bottom:18px; }
 .mini.danger { border-color:#dc2626 !important; color:#dc2626 !important; }
+
+/* v0.2 two-pool layout */
+.stats-compact { margin: 0 0 12px; }
+.stats-compact .stat { padding: 10px 12px; }
+.checkbox-inline { display:inline-flex; align-items:center; gap:6px; cursor:pointer; }
+.sso-account .sso-check { width:16px; height:16px; flex:0 0 auto; margin:0 2px 0 0; }
+.badge.channel-web { background:#3b82f622; color:#2563eb; }
+.badge.channel-console { background:#8b5cf622; color:#7c3aed; }
+.account .badge { vertical-align:middle; }
+.account .meta .badge { margin-left:4px; }
+button[disabled] { opacity:.55; cursor:not-allowed; }
+.toolbar { flex-wrap:wrap; }

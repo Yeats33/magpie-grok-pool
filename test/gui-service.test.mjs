@@ -47,56 +47,95 @@ test("page has two pools: SSO 号池 + read-only Build 号池, no raw Build impo
   }
 });
 
-test("SSO list combines Web/Console channels and computes migration association; Build list is read-only", async () => {
+test("SSO list aggregates same-email Web/Console credentials into one entry with both channels", async () => {
   const future = Date.now() + 3600_000;
   const ctx = await bootWithAuth({
     grok: { type: "oauth", refresh: "/tmp/build-home", access: "a", expires: future, accountId: "build@example.com" },
-    "grok-web#aaa": { type: "api", key: "grok-sso", accountId: "build@example.com", metadata: { email: "build@example.com", sso: "s1", disabled: false } },
-    "grok-console#bbb": { type: "api", key: "grok-sso", accountId: "console@example.com", metadata: { email: "console@example.com", sso: "s2", disabled: false, cursorMerged: true } },
-    "grok-web#ccc": { type: "api", key: "grok-sso", accountId: "recorded@example.com", metadata: { email: "recorded@example.com", sso: "s3", migratedKey: "grok#rec", migratedAt: "2026-01-01T00:00:00.000Z" } },
-    "grok#rec": { type: "oauth", refresh: "/tmp/rec", access: "b", expires: future, accountId: "recorded@example.com" },
+    "grok-web#aaa": { type: "api", key: "grok-sso", accountId: "linked@example.com", metadata: { email: "linked@example.com", sso: "s1", disabled: false, tier: "super" } },
+    "grok-console#aaa": { type: "api", key: "grok-sso", accountId: "Linked@Example.com", metadata: { email: "Linked@Example.com", sso: "s1", disabled: false, cursorMerged: true } },
+    "grok-web#bbb": { type: "api", key: "grok-sso", accountId: "webonly@example.com", metadata: { email: "webonly@example.com", sso: "s2" } },
+    "grok-web#ccc": { type: "api", key: "grok-sso", accountId: "build@example.com", metadata: { email: "build@example.com", sso: "s3", migratedKey: "grok", migratedAt: "2026-01-01T00:00:00.000Z" } },
   });
   try {
     const sso = await ctx.get("/api/sso/accounts");
     assert.equal(sso.status, 200);
-    const byKey = Object.fromEntries(sso.body.accounts.map((a) => [a.key, a]));
-    assert.equal(sso.body.accounts.length, 3);
-    assert.equal(byKey["grok-web#aaa"].channel, "Web");
-    assert.equal(byKey["grok-web#aaa"].migrated, true);
-    assert.equal(byKey["grok-web#aaa"].migratedKey, "grok");
-    assert.equal(byKey["grok-web#aaa"].migratedByEmail, true);
-    assert.equal(byKey["grok-console#bbb"].channel, "Console");
-    assert.equal(byKey["grok-console#bbb"].migrated, false);
-    assert.equal(byKey["grok-web#ccc"].migrated, true);
-    assert.equal(byKey["grok-web#ccc"].migratedKey, "grok#rec");
-    assert.equal(byKey["grok-web#ccc"].migratedRecorded, true);
-    assert.ok(byKey["grok-web#ccc"].migratedAt);
-    const build = await ctx.get("/api/build/accounts");
-    assert.equal(build.status, 200);
-    assert.deepEqual(build.body.accounts.map((a) => a.key).sort(), ["grok", "grok#rec"].sort());
-    assert.ok(build.body.accounts.every((a) => a.status === "有效"));
-    // SSO delete/toggle guard: never touch Build keys
-    const del = await ctx.post("/api/sso/delete", { key: "grok#rec" });
+    assert.equal(sso.body.accounts.length, 3, "no duplicate rows for same identity");
+    const byEmail = Object.fromEntries(sso.body.accounts.map((a) => [a.email.toLowerCase(), a]));
+    const linked = byEmail["linked@example.com"];
+    assert.equal(linked.id, "email:linked@example.com");
+    assert.deepEqual(Object.keys(linked.channels).sort(), ["console", "web"]);
+    assert.equal(linked.channels.web.key, "grok-web#aaa");
+    assert.equal(linked.channels.console.key, "grok-console#aaa");
+    assert.deepEqual(linked.keys.sort(), ["grok-console#aaa", "grok-web#aaa"]);
+    assert.deepEqual(linked.channelLabels, ["Web", "Console"]);
+    assert.equal(linked.tier, "super");
+    assert.equal(linked.migrated, false);
+    // single-channel identity
+    const webonly = byEmail["webonly@example.com"];
+    assert.deepEqual(Object.keys(webonly.channels), ["web"]);
+    assert.deepEqual(webonly.channelLabels, ["Web"]);
+    // identity already in Build is flagged migrated via email association
+    const build = byEmail["build@example.com"];
+    assert.equal(build.migrated, true);
+    assert.equal(build.migratedKey, "grok");
+    // Build list remains one row per grok key
+    const b = await ctx.get("/api/build/accounts");
+    assert.deepEqual(b.body.accounts.map((a) => a.key), ["grok"]);
+    // reject Build key targets
+    const del = await ctx.post("/api/sso/delete", { key: "grok" });
     assert.equal(del.status, 400);
-    assert.match(del.body.error, /provider 参数无效|invalid pool account key/);
     const toggle = await ctx.post("/api/sso/toggle", { key: "grok", disabled: true });
     assert.equal(toggle.status, 400);
-    // toggle/delete SSO account works
-    const t = await ctx.post("/api/sso/toggle", { key: "grok-console#bbb", disabled: true });
-    assert.equal(t.status, 200);
-    assert.equal(t.body.accounts.find((a) => a.key === "grok-console#bbb").disabled, true);
   } finally {
     await ctx.close();
   }
 });
 
-test("SSO import job runs and skips duplicate emails per channel without network", async () => {
+test("merged toggle/delete apply to all channel credentials; per-channel scope works", async () => {
+  const ctx = await bootWithAuth({
+    "grok-web#aaa": { type: "api", key: "grok-sso", accountId: "linked@example.com", metadata: { email: "linked@example.com", sso: "s1", disabled: false } },
+    "grok-console#aaa": { type: "api", key: "grok-sso", accountId: "linked@example.com", metadata: { email: "linked@example.com", sso: "s1", disabled: false, cursorMerged: true } },
+    "grok-web#bbb": { type: "api", key: "grok-sso", accountId: "other@example.com", metadata: { email: "other@example.com", sso: "s2", disabled: false } },
+  });
+  try {
+    const id = "email:linked@example.com";
+    let r = await ctx.post("/api/sso/toggle", { id, disabled: true });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.toggled.sort(), ["grok-console#aaa", "grok-web#aaa"]);
+    let linked = r.body.accounts.find((a) => a.id === id);
+    assert.equal(linked.disabled, true);
+    assert.equal(linked.partialDisabled, false);
+    assert.equal(linked.channels.web.disabled, true);
+    assert.equal(linked.channels.console.disabled, true);
+    // per-channel enable only Web
+    r = await ctx.post("/api/sso/toggle", { key: "grok-web#aaa", scope: "channel", disabled: false });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.toggled, ["grok-web#aaa"]);
+    linked = r.body.accounts.find((a) => a.id === id);
+    assert.equal(linked.disabled, false);
+    assert.equal(linked.partialDisabled, true);
+    assert.equal(linked.channels.web.disabled, false);
+    assert.equal(linked.channels.console.disabled, true);
+    // merged delete removes both channel keys, leaves other identity
+    r = await ctx.post("/api/sso/delete", { id });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.deleted.sort(), ["grok-console#aaa", "grok-web#aaa"]);
+    assert.deepEqual(r.body.accounts.map((a) => a.id), ["email:other@example.com"]);
+    const stored = JSON.parse(readFileSync(join(ctx.dir, "magpie", "plugin-auth.json"), "utf8"));
+    assert.deepEqual(Object.keys(stored), ["grok-web#bbb"]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("SSO import job skips duplicate emails per channel without network", async () => {
   const ctx = await bootWithAuth({
     "grok-web#a": { type: "api", key: "grok-sso", accountId: "a@example.com", metadata: { email: "a@example.com", sso: "s1" } },
+    "grok-console#a": { type: "api", key: "grok-sso", accountId: "a@example.com", metadata: { email: "a@example.com", sso: "s1", cursorMerged: true } },
     "grok-console#b": { type: "api", key: "grok-sso", accountId: "b@example.com", metadata: { email: "b@example.com", sso: "s2", cursorMerged: true } },
   });
   try {
-    for (const [channel, email] of [["web", "a@example.com"], ["console", "b@example.com"]]) {
+    for (const [channel, email] of [["web", "a@example.com"], ["console", "b@example.com"], ["both", "a@example.com"]]) {
       const r = await ctx.post("/api/sso/import", { text: `${email}|pass|sso=fake`, channel });
       assert.equal(r.status, 200);
       let job;
@@ -108,7 +147,12 @@ test("SSO import job runs and skips duplicate emails per channel without network
       assert.equal(job.error, "");
       assert.equal(job.finished, true);
       assert.equal(job.done, 1);
-      assert.equal(job.items[0].status, "skipped");
+      if (channel === "both") {
+        // both channels already present for a@example.com -> short-circuit skip
+        assert.equal(job.items[0].status, "skipped");
+      } else {
+        assert.equal(job.items[0].status, "skipped");
+      }
       assert.match(job.items[0].message, /跳过/);
     }
   } finally {
@@ -116,19 +160,19 @@ test("SSO import job runs and skips duplicate emails per channel without network
   }
 });
 
-test("migration job skips existing Build email, records association and never duplicates grok keys", async () => {
+test("migration job is per identity: skips existing Build email once, records association on all channel keys", async () => {
   const future = Date.now() + 3600_000;
-  const auth = {
+  const ctx = await bootWithAuth({
     grok: { type: "oauth", refresh: "/tmp/build-home", access: "a", expires: future, accountId: "build@example.com" },
     "grok-web#aaa": { type: "api", key: "grok-sso", accountId: "build@example.com", metadata: { email: "build@example.com", sso: "s1", disabled: false } },
-    "grok-console#bbb": { type: "api", key: "grok-sso", accountId: "Build@Example.com", metadata: { email: "Build@Example.com", sso: "s2", disabled: false, cursorMerged: true } },
+    "grok-console#aaa": { type: "api", key: "grok-sso", accountId: "build@example.com", metadata: { email: "build@example.com", sso: "s1", disabled: false, cursorMerged: true } },
     "grok-web#ccc": { type: "api", key: "grok-sso", accountId: "fresh@example.com", metadata: { email: "fresh@example.com", sso: "s3", disabled: false } },
-  };
-  const ctx = await bootWithAuth(auth);
+  });
   try {
-    // select both same-email SSO rows; existing Build email skips both and marks associations
-    const r = await ctx.post("/api/sso/migrate", { keys: ["grok-web#aaa", "grok-console#bbb"], exitMode: "direct", pauseThreshold: 2, concurrency: 2 });
+    // migrate by merged identity id (same identity also passed by a channel key -> still ONE item)
+    const r = await ctx.post("/api/sso/migrate", { ids: ["email:build@example.com", "grok-console#aaa"], exitMode: "direct", pauseThreshold: 2, concurrency: 2 });
     assert.equal(r.status, 200);
+    assert.equal(r.body.total, 1);
     let job;
     for (let i = 0; i < 40; i++) {
       await new Promise((res) => setTimeout(res, 100));
@@ -136,29 +180,42 @@ test("migration job skips existing Build email, records association and never du
       if (job.finished) break;
     }
     assert.ok(job.finished);
-    assert.equal(job.items.length, 2);
-    assert.deepEqual(job.items.map((i) => i.status), ["skipped", "skipped"]);
-    assert.ok(job.items.every((i) => i.buildKey === "grok" && i.message.includes("已在 Build 号池")));
+    assert.equal(job.items.length, 1);
+    assert.equal(job.items[0].status, "skipped");
+    assert.equal(job.items[0].buildKey, "grok");
+    assert.equal(job.items[0].channel, "Web + Console");
+    assert.deepEqual(job.items[0].ssoKeys.sort(), ["grok-console#aaa", "grok-web#aaa"]);
+    assert.match(job.items[0].message, /已在 Build 号池/);
     const stored = JSON.parse(readFileSync(join(ctx.dir, "magpie", "plugin-auth.json"), "utf8"));
     assert.equal(stored["grok-web#aaa"].metadata.migratedKey, "grok");
+    assert.equal(stored["grok-console#aaa"].metadata.migratedKey, "grok");
     assert.equal(stored["grok-web#aaa"].metadata.sso, "s1");
-    assert.equal(stored["grok-console#bbb"].metadata.migratedKey, "grok");
     assert.equal(stored["grok-web#ccc"].metadata.migratedKey, undefined);
     assert.deepEqual(Object.keys(stored).filter((k) => k === "grok" || k.startsWith("grok#")), ["grok"]);
-    // allUnmigrated only selects the remaining fresh account; Build existing rows excluded
+    // allUnmigrated selects only the fresh identity (one item)
     const all = await ctx.get("/api/sso/accounts");
-    const unmigrated = all.body.accounts.filter((a) => !a.migrated).map((a) => a.key);
-    assert.deepEqual(unmigrated, ["grok-web#ccc"]);
-    // delete works for SSO row, leaves Build intact
-    const del = await ctx.post("/api/sso/delete", { key: "grok-web#ccc" });
+    const unmigrated = all.body.accounts.filter((a) => !a.migrated).map((a) => a.id);
+    assert.deepEqual(unmigrated, ["email:fresh@example.com"]);
+    // migrate by stale provider key (no longer exists) yields a clean error item, not a crash
+    const stale = await ctx.post("/api/sso/migrate", { keys: ["grok-web#missing"], exitMode: "direct" });
+    assert.equal(stale.status, 200);
+    let sj;
+    for (let i = 0; i < 20; i++) {
+      await new Promise((res) => setTimeout(res, 50));
+      sj = (await ctx.get("/api/sso/migrate/job?id=" + stale.body.jobId)).body;
+      if (sj.finished) break;
+    }
+    assert.equal(sj.items[0].status, "error");
+    assert.match(sj.items[0].message, /不存在或已删除/);
+    // delete works for SSO identity, leaves Build intact
+    const del = await ctx.post("/api/sso/delete", { id: "email:fresh@example.com" });
     assert.equal(del.status, 200);
-    assert.equal(del.body.accounts.some((a) => a.key === "grok-web#ccc"), false);
+    assert.equal(del.body.accounts.some((a) => a.id === "email:fresh@example.com"), false);
     const stored2 = JSON.parse(readFileSync(join(ctx.dir, "magpie", "plugin-auth.json"), "utf8"));
     assert.ok(stored2.grok);
     // empty import text rejected
     const imp = await ctx.post("/api/sso/import", { text: "", channel: "web" });
     assert.equal(imp.status, 400);
-    // invalid channel falls back to web; no entries still 400
     const imp2 = await ctx.post("/api/sso/import", { text: "# only comment", channel: "bogus" });
     assert.equal(imp2.status, 400);
   } finally {

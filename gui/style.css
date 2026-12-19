@@ -143,3 +143,9 @@ td.node { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-spa
 .account .meta .badge { margin-left:4px; }
 button[disabled] { opacity:.55; cursor:not-allowed; }
 .toolbar { flex-wrap:wrap; }
+
+/* v0.2.1 merged SSO identity rows */
+.badge.channel-off { background:#8881; color:inherit; opacity:.55; }
+.badge.channel-disabled { text-decoration:line-through; opacity:.75; }
+.sso-account .account-actions { flex-wrap:wrap; justify-content:flex-end; }
+.sso-account .account-main { min-width:0; }

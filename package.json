@@ -1,7 +1,7 @@
 {
   "name": "magpie-grok-pool",
-  "version": "0.2.0",
-  "description": "Magpie provider plugin: Grok Web + Grok Console SSO pools, Build pool read-only view and SSO-to-Build migration.",
+  "version": "0.2.1",
+  "description": "Magpie provider plugin: merged Web/Console SSO account pool, Build pool read-only view and SSO-to-Build migration.",
   "type": "module",
   "main": "./index.mjs",
   "files": [
@@ -33,8 +33,8 @@
     "name": "Grok 号池",
     "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij48cmVjdCB3aWR0aD0iNjQiIGhlaWdodD0iNjQiIHJ4PSIxNiIgZmlsbD0iIzBmMTcyYSIvPjxwYXRoIGQ9Ik0xNiAxN2wxMiAxNS0xMiAxNWg4bDgtMTAgOCAxMGg4TDM2IDMybDEyLTE1aC04bC04IDEwLTgtMTB6IiBmaWxsPSIjZmZmIi8+PGNpcmNsZSBjeD0iNDkiIGN5PSIxNSIgcj0iNyIgZmlsbD0iIzIyYzU1ZSIvPjwvc3ZnPg==",
     "summary": {
-      "en": "Grok pools: manage Grok Web/Console SSO accounts in the SSO pool, migrate them to Grok Build, and view existing Build accounts read-only.",
-      "zh": "Grok 号池：SSO 号池管理 Grok Web/Console 账号并支持批量/逐个迁移到 Grok Build；Build 号池只读展示已有 grok 账号。"
+      "en": "Grok pools: one merged row per account identity with Web/Console channels, migrate to Grok Build, and view existing Build accounts read-only.",
+      "zh": "Grok 号池：同一邮箱的 Web/Console SSO 合并为一行展示（底层 key 仍分开），支持批量/逐个迁移到 Grok Build，Build 号池只读。"
     },
     "page": {
       "title": "Grok 号池",

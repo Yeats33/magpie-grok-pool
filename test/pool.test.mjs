@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   listAccounts, listAllAccounts, getAccountDetail, upsertAccount, removeAccount, setAccountDisabled,
-  readPluginAuth, pluginAuthPath, withMigrationStatus, markAccountMigrated,
+  readPluginAuth, pluginAuthPath, withMigrationStatus, markAccountMigrated, aggregateAccounts,
 } from "../lib/pool.mjs";
 import { listGrokAccounts } from "../lib/build/store.mjs";
 
@@ -120,4 +120,34 @@ test("getAccountDetail, listAllAccounts and markAccountMigrated", async () => {
   assert.equal(getAccountDetail(c.key).sso, "tok-c");
   assert.throws(() => getAccountDetail("grok#x"), /invalid pool account key/);
   await assert.rejects(() => markAccountMigrated(null, "grok-web", "grok#x", { buildKey: "grok" }), /invalid pool account key/);
+});
+
+
+test("aggregateAccounts merges Web/Console credentials by email identity", () => {
+  const now = new Date().toISOString();
+  const accounts = [
+    { key: "grok-web#a", provider: "grok-web", email: "a@example.com", tier: "basic", disabled: false, migrated: false, migratedKey: "", migratedAt: "", migratedRecorded: false, migratedByEmail: false },
+    { key: "grok-console#a", provider: "grok-console", email: "A@example.com", tier: "", disabled: true, migrated: false, migratedKey: "", migratedAt: "", migratedRecorded: false, migratedByEmail: false },
+    { key: "grok-web#b", provider: "grok-web", email: "b@example.com", tier: "super", disabled: true, migrated: false, migratedKey: "", migratedAt: "", migratedRecorded: false, migratedByEmail: false },
+    { key: "grok-web#c", provider: "grok-web", email: "c@example.com", tier: "heavy", disabled: false, migrated: true, migratedKey: "grok#k", migratedAt: now, migratedRecorded: true, migratedByEmail: false },
+  ];
+  const build = [{ key: "grok#k", email: "c@example.com" }];
+  const out = aggregateAccounts(accounts, build);
+  assert.equal(out.length, 3);
+  const a = out.find((g) => g.email.toLowerCase() === "a@example.com");
+  assert.equal(a.id, "email:a@example.com");
+  assert.deepEqual(a.keys.sort(), ["grok-console#a", "grok-web#a"]);
+  assert.deepEqual(a.channelLabels, ["Web", "Console"]);
+  assert.equal(a.disabled, false);
+  assert.equal(a.partialDisabled, true);
+  assert.equal(a.channels.web.disabled, false);
+  assert.equal(a.channels.console.disabled, true);
+  const b = out.find((g) => g.email === "b@example.com");
+  assert.equal(b.disabled, true);
+  assert.equal(b.partialDisabled, false);
+  const c = out.find((g) => g.email === "c@example.com");
+  assert.equal(c.migrated, true);
+  assert.equal(c.migratedKey, "grok#k");
+  // identical email across providers with same key base aggregates too
+  assert.equal(new Set(out.map((g) => g.id)).size, out.length);
 });

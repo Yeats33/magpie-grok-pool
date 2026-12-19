@@ -3,7 +3,7 @@ const session = document.querySelector('meta[name="gb-session"]')?.content || ""
 
 let activeTab = "sso";
 let ssoAccounts = [];
-let selectedKeys = new Set();
+let selectedIds = new Set();
 let buildAccounts = [];
 let importJobId = "";
 let importPollTimer = null;
@@ -172,18 +172,25 @@ async function startSsoImport() {
 // ---------------------------------------------------------------------------
 // SSO account list + selection
 // ---------------------------------------------------------------------------
-function unmigratedKeys() {
-  return ssoAccounts.filter((a) => !a.migrated).map((a) => a.key);
+function unmigratedIds() {
+  return ssoAccounts.filter((a) => !a.migrated).map((a) => a.id);
 }
 
 function syncSelection() {
-  const valid = new Set(ssoAccounts.filter((a) => !a.migrated).map((a) => a.key));
-  for (const k of [...selectedKeys]) if (!valid.has(k)) selectedKeys.delete(k);
-  $("statSsoSelected").textContent = String(selectedKeys.size);
-  const allUn = unmigratedKeys();
+  const valid = new Set(ssoAccounts.filter((a) => !a.migrated).map((a) => a.id));
+  for (const id of [...selectedIds]) if (!valid.has(id)) selectedIds.delete(id);
+  $("statSsoSelected").textContent = String(selectedIds.size);
+  const allUn = unmigratedIds();
   const box = $("selectAllUnmigrated");
-  box.checked = allUn.length > 0 && allUn.every((k) => selectedKeys.has(k));
-  box.indeterminate = selectedKeys.size > 0 && !box.checked;
+  box.checked = allUn.length > 0 && allUn.every((id) => selectedIds.has(id));
+  box.indeterminate = selectedIds.size > 0 && !box.checked;
+}
+
+function channelBadge(label, ch) {
+  if (!ch) return `<span class="badge channel-off" title="未添加">${esc(label)} ✗</span>`;
+  const cls = label === "Console" ? "channel-console" : "channel-web";
+  const title = `${ch.key}${ch.disabled ? "（已停用）" : ""}${ch.tier ? ` · ${ch.tier}` : ""}`;
+  return `<span class="badge ${cls} ${ch.disabled ? "channel-disabled" : ""}" title="${esc(title)}">${esc(label)} ✓${ch.disabled ? "（停用）" : ""}</span>`;
 }
 
 function renderSsoAccounts() {
@@ -197,22 +204,34 @@ function renderSsoAccounts() {
   }
   box.innerHTML = ssoAccounts
     .map((a) => {
-      const checked = selectedKeys.has(a.key);
-      const chClass = a.provider === "grok-console" ? "console" : "web";
+      const checked = selectedIds.has(a.id);
+      const web = a.channels?.web;
+      const consoleCh = a.channels?.console;
       const migratedInfo = a.migrated
         ? `已迁移${a.migratedKey ? ` → <code>${esc(a.migratedKey)}</code>` : ""}${a.migratedAt ? ` · ${esc(fmtTime(a.migratedAt))}` : ""}${a.migratedByEmail ? "（按邮箱关联）" : ""}`
         : "未迁移";
-      return `<div class="account sso-account">
-        <input type="checkbox" class="sso-check" data-key="${esc(a.key)}" ${a.migrated ? "disabled" : ""} ${checked ? "checked" : ""} aria-label="选择 ${esc(a.email || a.key)}">
+      const keyList = (a.keys || []).map((k) => `<code>${esc(k)}</code>`).join(" ");
+      const toggleLabel = a.disabled ? "全部启用" : "全部停用";
+      const channelToggles = Object.entries(a.channels || {})
+        .map(([name, ch]) => `<button type="button" class="mini ghost sso-toggle" data-key="${esc(ch.key)}" data-disabled="${ch.disabled ? "1" : "0"}" data-scope="channel" title="${esc(ch.key)}">${ch.disabled ? `启用 ${ch.label}` : `停用 ${ch.label}`}</button>`)
+        .join("");
+      const statusBadge = a.disabled
+        ? '<span class="badge off">已停用</span>'
+        : a.partialDisabled
+          ? '<span class="badge warn">部分停用</span>'
+          : '<span class="badge ok">启用</span>';
+      return `<div class="account sso-account" data-id="${esc(a.id)}">
+        <input type="checkbox" class="sso-check" data-id="${esc(a.id)}" ${a.migrated ? "disabled" : ""} ${checked ? "checked" : ""} aria-label="选择 ${esc(a.email || a.id)}">
         <div class="avatar">${esc((a.email || "?").slice(0, 1).toUpperCase())}</div>
         <div class="account-main">
-          <div class="email">${esc(a.email || "(未命名)")} <span class="badge channel-${chClass}">${esc(a.channel)}</span> ${a.disabled ? '<span class="badge off">已停用</span>' : '<span class="badge ok">启用</span>'}</div>
-          <div class="meta"><code>${esc(a.key)}</code>${a.tier ? ` · ${esc(a.tier)}` : ""} · ${a.migrated ? `<span class="badge ok">${migratedInfo}</span>` : `<span class="badge">${migratedInfo}</span>`}</div>
+          <div class="email">${esc(a.email || "(未命名)")} ${channelBadge("Web", web)} ${channelBadge("Console", consoleCh)} ${statusBadge}</div>
+          <div class="meta">${keyList}${a.tier ? ` · ${esc(a.tier)}` : ""} · ${a.migrated ? `<span class="badge ok">${migratedInfo}</span>` : `<span class="badge">${migratedInfo}</span>`}</div>
         </div>
         <div class="account-actions">
-          <button type="button" class="mini ghost sso-migrate" data-key="${esc(a.key)}" ${a.migrated ? "disabled" : ""}>${a.migrated ? "已迁移" : "迁移到 Build"}</button>
-          <button type="button" class="mini ghost sso-toggle" data-key="${esc(a.key)}" data-disabled="${a.disabled ? "1" : "0"}">${a.disabled ? "启用" : "停用"}</button>
-          <button type="button" class="mini ghost sso-delete" data-key="${esc(a.key)}">删除</button>
+          <button type="button" class="mini ghost sso-migrate" data-id="${esc(a.id)}" ${a.migrated ? "disabled" : ""}>${a.migrated ? "已迁移" : "迁移到 Build"}</button>
+          <button type="button" class="mini ghost sso-toggle" data-id="${esc(a.id)}" data-disabled="${a.disabled ? "1" : "0"}">${toggleLabel}</button>
+          ${channelToggles}
+          <button type="button" class="mini ghost sso-delete" data-id="${esc(a.id)}">删除</button>
         </div>
       </div>`;
     })
@@ -230,7 +249,7 @@ async function loadSsoAccounts() {
   }
 }
 
-async function deleteSsoAccount(key, btn) {
+async function deleteSsoAccount(id, btn) {
   if (!btn || btn.dataset.confirm !== "1") {
     if (btn) {
       btn.dataset.confirm = "1";
@@ -247,7 +266,7 @@ async function deleteSsoAccount(key, btn) {
     return;
   }
   try {
-    const data = await api("sso/delete", { key });
+    const data = await api("sso/delete", { id });
     ssoAccounts = data.accounts || [];
     renderSsoAccounts();
     hideNotice("ssoNotice");
@@ -256,9 +275,9 @@ async function deleteSsoAccount(key, btn) {
   }
 }
 
-async function toggleSsoAccount(key, disabled) {
+async function toggleSsoAccount(payload) {
   try {
-    const data = await api("sso/toggle", { key, disabled: !disabled });
+    const data = await api("sso/toggle", payload);
     ssoAccounts = data.accounts || [];
     renderSsoAccounts();
   } catch (err) {
@@ -362,8 +381,8 @@ function setMigrateButtonsDisabled(disabled) {
   $("migrateAll").disabled = disabled;
 }
 
-async function startMigration(keys, allUnmigrated) {
-  if (!allUnmigrated && (!keys || !keys.length)) {
+async function startMigration(ids, allUnmigrated) {
+  if (!allUnmigrated && (!ids || !ids.length)) {
     showNotice("migrateNotice", "请先勾选要迁移的 SSO 账号。", true);
     return;
   }
@@ -374,7 +393,7 @@ async function startMigration(keys, allUnmigrated) {
   $("migrateProgress").textContent = "正在提交迁移任务…";
   try {
     const data = await api("sso/migrate", {
-      ...(allUnmigrated ? { allUnmigrated: true } : { keys }),
+      ...(allUnmigrated ? { allUnmigrated: true } : { ids }),
       ...migrationOptions(),
     });
     migrateJobId = data.jobId;
@@ -550,28 +569,35 @@ $("ssoRefresh").addEventListener("click", loadSsoAccounts);
 $("buildRefresh").addEventListener("click", loadBuildAccounts);
 $("selectAllUnmigrated").addEventListener("change", (e) => {
   if (e.target.checked) {
-    for (const k of unmigratedKeys()) selectedKeys.add(k);
+    for (const id of unmigratedIds()) selectedIds.add(id);
   } else {
-    selectedKeys.clear();
+    selectedIds.clear();
   }
   renderSsoAccounts();
 });
 $("ssoAccounts").addEventListener("change", (e) => {
   const chk = e.target.closest(".sso-check");
   if (!chk) return;
-  if (chk.checked) selectedKeys.add(chk.dataset.key);
-  else selectedKeys.delete(chk.dataset.key);
+  if (chk.checked) selectedIds.add(chk.dataset.id);
+  else selectedIds.delete(chk.dataset.id);
   syncSelection();
 });
 $("ssoAccounts").addEventListener("click", (e) => {
   const mig = e.target.closest(".sso-migrate");
-  if (mig) { startMigration([mig.dataset.key], false); return; }
+  if (mig) { startMigration([mig.dataset.id], false); return; }
   const tgl = e.target.closest(".sso-toggle");
-  if (tgl) { toggleSsoAccount(tgl.dataset.key, tgl.dataset.disabled === "1"); return; }
+  if (tgl) {
+    if (tgl.dataset.scope === "channel") {
+      toggleSsoAccount({ key: tgl.dataset.key, disabled: tgl.dataset.disabled !== "1", scope: "channel" });
+    } else {
+      toggleSsoAccount({ id: tgl.dataset.id, disabled: tgl.dataset.disabled !== "1" });
+    }
+    return;
+  }
   const del = e.target.closest(".sso-delete");
-  if (del) { deleteSsoAccount(del.dataset.key, del); return; }
+  if (del) { deleteSsoAccount(del.dataset.id, del); return; }
 });
-$("migrateSelected").addEventListener("click", () => startMigration([...selectedKeys], false));
+$("migrateSelected").addEventListener("click", () => startMigration([...selectedIds], false));
 $("migrateAll").addEventListener("click", () => startMigration([], true));
 $("migrateResume").addEventListener("click", resumeMigration);
 $("migrateRows").addEventListener("click", (e) => {

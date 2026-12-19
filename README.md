@@ -2,7 +2,7 @@
 
 Magpie 社区供应商插件：把 **Grok Web** 与 **Grok Console** 的 SSO 账号池做成两个独立的 Magpie 供应商，并在侧边栏「Grok 号池」页面里管理两个号池：
 
-- **SSO 号池**：`grok-web`（Grok Web SSO）与 `grok-console`（Grok Console SSO）账号，支持批量导入、停用/启用、删除，并支持 **批量/逐个迁移到 Grok Build**。
+- **SSO 号池**：`grok-web`（Grok Web SSO）与 `grok-console`（Grok Console SSO）账号。**同一邮箱/身份在页面里合并为一行**，同时显示可用通道（Web ✓ / Console ✓），不再出现两行重复账号；底层认证 key 仍按 Magpie 要求分开保存。支持批量导入、停用/启用、删除，并支持 **批量/逐个迁移到 Grok Build**。
 - **Build 号池**：只读展示 Magpie 已有 `grok` / `grok#…` 账号（由 `@magpie-community/opencode-grok-auth` 管理）；本插件不会覆盖、删除或停用它们。
 
 账号 key 完全分开：SSO 使用 `grok-web#…` / `grok-console#…`，Build 使用 `grok` / `grok#…`，不会冲突或重复。
@@ -44,28 +44,28 @@ Grok Console（`console.x.ai`）前面有 Cloudflare，会拒绝 Node/Bun 等非
 | Console 通道 | 要求 grok.com session 的 `cursorMerged=true`，加入 `grok-console` |
 | 自动：Web + 已关联 Console | 先加入 Web；若该账号已关联 Console，则同时加入 Console（两通道分别按邮箱去重） |
 
-SSO 号池列表展示每个账号的：
+SSO 号池按账号身份（同邮箱）聚合展示，每个账号一行：
 
-- 邮箱、账号 key（`grok-web#…` / `grok-console#…`）
-- 通道（Web / Console）
-- 启用状态（启用 / 已停用），可停用/启用或删除
-- 是否已迁移到 Build；已迁移时显示关联的 Build key（`grok` / `grok#…`）
-- 「迁移到 Build」按钮（逐个迁移）
+- 邮箱、合并后的通道标记（如 `Web ✓` / `Console ✓`；未添加的通道显示 `✗`）
+- 底层分开的 provider key（`grok-web#…` / `grok-console#…`）在行的元信息里列出
+- 启用状态（启用 / 部分停用 / 已停用）；行内按钮可对合并账号「全部停用/全部启用」或「删除」（删除该身份下所有通道凭据），也可以按通道单独「停用 Web / 停用 Console / 启用 …」
+- 是否已迁移到 Build（同一身份共享迁移状态；已迁移时显示关联的 Build key 和迁移时间）
+- 每行只有一个「迁移到 Build」按钮（逐个迁移）；勾选后批量迁移也按身份去重，不会重复迁移同邮箱
 
 ### 2. 迁移 SSO 账号到 Grok Build
 
 迁移沿用原有的真实浏览器转换流程（Xvfb Chromium 完成 xAI 设备授权，支持 Clash 多出口轮换、连续浏览器确认自动暂停、手动确认链接 + 「我已完成」回退），把选中的 SSO 账号转换为 Grok Build OAuth，并通过 `client.auth.set` 注册到已有的 `grok` / `grok#…` 账号。
 
-- **批量迁移**：在账号列表勾选多个 SSO 账号（或「全选未迁移」）后点「迁移选中的 SSO 账号」；或直接点「迁移全部未迁移」。
-- **逐个迁移**：点某个 SSO 账号行的「迁移到 Build」。
-- **跳过已存在**：迁移前与写入前都会检查 Build 号池；同邮箱已在 Build 号池时跳过转换并记录关联（`migratedKey` / `migratedEmail` / `migratedAt`），不会创建重复 grok 条目，也不会覆盖已有 Build 凭据。
-- **保留 SSO 账号**：迁移成功后 SSO 号池仍保留该账号，Web/Console 供应商继续可用；账号行会显示已迁移状态和关联的 Build key。
+- **批量迁移**：在账号列表勾选多个合并后的账号（或「全选未迁移」）后点「迁移选中的 SSO 账号」；或直接点「迁移全部未迁移」。同一邮箱的多个通道凭据只作为一个迁移目标，迁移/跳过时会把关联状态写到该身份的全部通道 key 上。
+- **逐个迁移**：点某个 SSO 账号行的「迁移到 Build」（每个合并账号只有一个按钮）。
+- **跳过已存在**：迁移前与写入前都会检查 Build 号池；同邮箱已在 Build 号池时跳过转换并把关联（`migratedKey` / `migratedEmail` / `migratedAt`）记录到该身份的所有通道 key 上，不会创建重复 grok 条目，也不会覆盖已有 Build 凭据。
+- **保留 SSO 账号**：迁移成功后 SSO 号池仍保留该账号（所有通道凭据都在），Web/Console 供应商继续可用；合并账号行会共享显示已迁移状态和关联的 Build key。
 - **手动浏览器确认**：当 xAI 要求浏览器验证时，账号状态变为「待浏览器确认」，可点「打开浏览器确认」打开或复制确认链接，在浏览器登录对应账号并点 Allow 后回到页面点「我已完成」完成 Build 账号创建；多个连续验证会按设置阈值暂停，可点击「继续剩余」处理未执行账号。
 - **Clash 轮换**：读取 `$XDG_CONFIG_HOME/magpie/grok-pool-clash.json`，Clash 模式下并发固定为 1，任务结束恢复原节点。
 
 ### 3. Build 号池（只读）
 
-展示已有 `grok` / `grok#…` 账号的邮箱、key、状态（有效 / 已过期 / 已配置）与到期时间。本页不提供创建/删除/修改入口；本插件不会写入或删除这些账号（仅在 SSO 迁移时通过既有 `registerAccount` 写入新的 Build 凭据或关联已有同邮箱账号）。
+每个 `grok` / `grok#…` 账号一行，展示邮箱、key、状态（有效 / 已过期 / 已配置）与到期时间；迁移遇到同邮箱已存在时只做关联，不会再创建第二个 Build 账号。本页不提供创建/删除/修改入口；本插件不会写入或删除这些账号（仅在 SSO 迁移时通过既有 `registerAccount` 写入新的 Build 凭据或关联已有同邮箱账号）。
 
 ## 供应商与模型
 
@@ -115,7 +115,7 @@ SSO 号池列表展示每个账号的：
 - **Console Cloudflare**：`console.x.ai` 对出口 IP/浏览器验证敏感。遇到 Cloudflare 拒绝时会在页面导入或 Console 请求中报错，需要更换出口或稍后重试。首次请求某个账号会启动 Chromium（约数秒），之后复用该账号的浏览器 context（最多保留 3 个）。
 - **资源占用**：Console 每个活跃账号会占用一个 Chromium context（共享一个 Chromium 进程）；只导入需要用的 Console 账号，或在 SSO 号池停用不用的账号。Web 通道只占用 Bun 插件宿主里的 WebSocket，无浏览器。
 - **迁移**：批量迁移转换期间每个账号会启动一次 Xvfb Chromium；若 Castle 要求浏览器人工确认，会进入「待浏览器确认」并提供手动链接/「我已完成」流程；已暂停任务中未完成的待确认项可从 SSO 号池重新逐个迁移。迁移后的 Grok Build OAuth refresh token 会轮换，请避免在多个客户端同时使用同一账号的 Grok Build 凭据。
-- **旧版插件**：v0.1.0 的独立 Web/Console 页已合并为 SSO 号池；升级后旧接口 `/api/pool/*`、`/api/import` 等不再提供。若之前安装过只做 Build 迁移的 `/opt/magpie-grok-pool`，请移除/停用它避免重复页面。
+- **旧版插件**：v0.1.0 的独立 Web/Console 页已合并为 SSO 号池；v0.2.1 起同一邮箱的 Web/Console 凭据在页面上聚合为一行（底层 key 仍独立）。升级后旧接口 `/api/pool/*`、`/api/import` 等不再提供。若之前安装过只做 Build 迁移的 `/opt/magpie-grok-pool`，请移除/停用它避免重复页面。
 
 ## 开发与测试
 

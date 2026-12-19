@@ -1,0 +1,77 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  listAccounts, upsertAccount, removeAccount, setAccountDisabled, readPluginAuth, pluginAuthPath,
+} from "../lib/pool.mjs";
+import { listGrokAccounts } from "../lib/build/store.mjs";
+
+function tempHome() {
+  const dir = mkdtempSync(join(tmpdir(), "grok-pool-unit-"));
+  process.env.XDG_CONFIG_HOME = dir;
+  return dir;
+}
+
+test("upsert writes provider#hash keys, 0600, and never touches grok keys", async () => {
+  const dir = tempHome();
+  mkdirSync(join(dir, "magpie"), { recursive: true });
+  writeFileSync(pluginAuthPath(), JSON.stringify({
+    grok: { type: "oauth", refresh: "/tmp/x", access: "a", expires: 1, accountId: "build@example.com" },
+    "grok#deadbeef": { type: "oauth", refresh: "/tmp/y", access: "b", expires: 1, accountId: "build2@example.com" },
+  }, null, 2));
+  const before = readFileSync(pluginAuthPath(), "utf8");
+  const r1 = await upsertAccount(null, "grok-web", { sso: "sso-token-1", email: "a@example.com", userId: "u1", tier: "basic" });
+  assert.match(r1.key, /^grok-web#[0-9a-f]{12}$/);
+  assert.equal(r1.updated, false);
+  const r2 = await upsertAccount(null, "grok-console", { sso: "sso-token-1", email: "a@example.com", cursorMerged: true });
+  assert.match(r2.key, /^grok-console#[0-9a-f]{12}$/);
+  assert.notEqual(r1.key, r2.key);
+  // reimport same email in same provider updates same key, keeps disabled false
+  const r3 = await upsertAccount(null, "grok-web", { sso: "sso-token-1-new", email: "A@example.com", tier: "super" });
+  assert.equal(r3.key, r1.key);
+  assert.equal(r3.updated, true);
+  const all = readPluginAuth();
+  assert.ok(all.grok && all["grok#deadbeef"]);
+  assert.deepEqual(all.grok, JSON.parse(before).grok);
+  assert.deepEqual(all["grok#deadbeef"], JSON.parse(before)["grok#deadbeef"]);
+  assert.equal(Object.keys(all).filter((k) => k.startsWith("grok-web#")).length, 1);
+  assert.equal(Object.keys(all).filter((k) => k.startsWith("grok-console#")).length, 1);
+  assert.equal(statSync(pluginAuthPath()).mode & 0o777, 0o600);
+  const web = listAccounts("grok-web");
+  assert.equal(web.length, 1);
+  assert.equal(web[0].email, "a@example.com");
+  assert.equal(web[0].tier, "super");
+  assert.ok(!JSON.stringify(web).includes("sso-token"));
+  // build store only sees grok / grok# keys
+  const build = listGrokAccounts();
+  assert.deepEqual(build.map((a) => a.key).sort(), ["grok", "grok#deadbeef"].sort());
+});
+
+test("toggle, remove and reject non-pool keys", async () => {
+  tempHome();
+  const { key } = await upsertAccount(null, "grok-web", { sso: "tok", email: "b@example.com" });
+  await setAccountDisabled(null, "grok-web", key, true);
+  assert.equal(listAccounts("grok-web")[0].disabled, true);
+  await setAccountDisabled(null, "grok-web", key, false);
+  assert.equal(listAccounts("grok-web")[0].disabled, false);
+  await assert.rejects(() => removeAccount(null, "grok-web", "grok#x"), /invalid pool account key/);
+  await assert.rejects(() => removeAccount(null, "grok-web", "grok"), /invalid pool account key/);
+  await assert.rejects(() => setAccountDisabled(null, "grok-web", "grok#x", true), /invalid pool account key/);
+  await removeAccount(null, "grok-web", key);
+  assert.equal(listAccounts("grok-web").length, 0);
+});
+
+test("upsert uses client.auth.set with the exact pool key", async () => {
+  tempHome();
+  const writes = [];
+  const client = { auth: { set: async (o) => { writes.push(o); }, remove: async (o) => { writes.push({ remove: o }); } } };
+  const r = await upsertAccount(client, "grok-web", { sso: "tok", email: "c@example.com" });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].path.id, r.key);
+  assert.match(r.key, /^grok-web#/);
+  assert.equal(writes[0].body.metadata.sso, "tok");
+  await removeAccount(client, "grok-web", r.key);
+  assert.equal(writes[1].remove.path.id, r.key);
+});

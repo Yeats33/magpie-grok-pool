@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="gb-session" content="__GB_SESSION__">
+  <title>Grok 号池</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="assets/style.css">
+  <script src="assets/app.js" defer></script>
+</head>
+<body>
+  <main class="wrap">
+    <header class="hero">
+      <div class="hero-icon" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="40" height="40"><rect width="64" height="64" rx="16" fill="#0b1220"/><path d="M16 17l12 15-12 15h8l8-10 8 10h8L36 32l12-15h-8l-8 10-8-10z" fill="#fff"/><circle cx="49" cy="15" r="7" fill="#22c55e"/></svg>
+      </div>
+      <div>
+        <h1>Grok 号池</h1>
+        <p class="sub">管理 <code>grok-web</code> 与 <code>grok-console</code> 两个 SSO 供应商的账号池；Grok Build 迁移独立保留在第三个标签页。</p>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Grok 号池功能">
+      <button type="button" class="tab-btn active" data-tab="web" role="tab">Web 号池</button>
+      <button type="button" class="tab-btn" data-tab="console" role="tab">Console 号池</button>
+      <button type="button" class="tab-btn" data-tab="build" role="tab">Grok Build 迁移中</button>
+    </nav>
+
+    <!-- Web / Console pool panel -->
+    <div id="poolPanel" class="tab-panel">
+      <div class="banner" id="poolBanner"></div>
+      <div class="stats">
+        <div class="stat"><span class="stat-label" id="statPoolLabel">当前账号</span><span class="stat-value" id="statPoolTotal">–</span></div>
+        <div class="stat"><span class="stat-label">本次成功</span><span class="stat-value ok" id="statPoolOk">–</span></div>
+        <div class="stat"><span class="stat-label">跳过 / 失败</span><span class="stat-value bad" id="statPoolFail">–</span></div>
+        <div class="stat"><span class="stat-label">进度</span><span class="stat-value" id="statPoolProgress">待开始</span></div>
+      </div>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 id="poolImportTitle">批量导入 Web SSO</h2>
+            <p class="hint">每行一个账号，支持 <code>账号|密码|sso</code>、<code>----</code>、<code>---</code> 分隔，也支持直接粘贴 <code>sso</code> token。密码列仅为兼容，不参与登录；已在当前号池里的邮箱会自动跳过。</p>
+          </div>
+          <div class="actions">
+            <label class="file-btn" for="poolFileInput">选择 TXT</label>
+            <input id="poolFileInput" type="file" accept=".txt,text/plain" hidden>
+            <button id="poolClear" type="button" class="ghost">清空</button>
+          </div>
+        </div>
+        <textarea id="poolInput" spellcheck="false" placeholder="user@example.com|password|sso=..."></textarea>
+        <div class="toolbar">
+          <label class="inline">并发
+            <select id="poolConcurrency">
+              <option value="1" selected>1（推荐）</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+            </select>
+          </label>
+          <span class="dot" id="poolLineCount">0 行</span>
+          <button id="poolStart" type="button" class="primary">开始导入</button>
+        </div>
+        <div class="progress-bar" aria-hidden="true"><div id="poolBar" class="bar-fill"></div></div>
+        <div class="progress-line">
+          <p id="poolProgress" class="progress-text">尚未开始</p>
+        </div>
+        <div id="poolNotice" class="notice" hidden></div>
+        <p class="hint warn">SSO 只保存在 Magpie 私有的 <code>plugin-auth.json</code>（0600）中，页面与日志不显示 token。账号 key 使用 <code>grok-web#…</code> / <code>grok-console#…</code>，不会覆盖已有的 <code>grok</code> / <code>grok#…</code> 账号。</p>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>导入结果</h2>
+          <span class="dot" id="poolSummary"></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>行</th><th>账号</th><th>状态</th><th>说明</th></tr></thead>
+            <tbody id="poolRows"><tr><td colspan="4" class="empty">还没有导入任务</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2 id="poolAccountsTitle">当前 Web 号池账号</h2>
+          <button id="poolRefresh" type="button" class="ghost">刷新</button>
+        </div>
+        <div id="poolAccounts" class="accounts muted">加载中…</div>
+      </section>
+    </div>
+
+    <!-- Grok Build migration panel (separate, existing grok provider) -->
+    <div id="buildPanel" class="tab-panel" hidden>
+      <div class="banner">
+        <strong>Grok Build 迁移中：</strong>本标签页把 <code>账号|密码|sso</code> 通过 xAI 设备授权转换成 Grok Build OAuth，并注册到 Magpie 已有的 <code>grok</code> 供应商（由 <code>@magpie-community/opencode-grok-auth</code> 提供）。它与上面的 Web / Console SSO 号池完全独立，只写入 <code>grok</code> / <code>grok#…</code>，不会改动 Web / Console 账号。
+      </div>
+      <div class="stats">
+        <div class="stat"><span class="stat-label">当前 Grok Build 账号</span><span class="stat-value" id="statTotal">–</span></div>
+        <div class="stat"><span class="stat-label">本次成功</span><span class="stat-value ok" id="statOk">–</span></div>
+        <div class="stat"><span class="stat-label">跳过 / 失败</span><span class="stat-value bad" id="statFail">–</span></div>
+        <div class="stat"><span class="stat-label">进度</span><span class="stat-value" id="statProgress">待开始</span></div>
+      </div>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2>批量转换为 Grok Build</h2>
+            <p class="hint">每行一个账号，兼容 <code>|</code>、<code>----</code>、<code>---</code> 分隔；密码列仅为兼容，不参与登录；已在现有 Grok 供应商里的邮箱会自动跳过。</p>
+          </div>
+          <div class="actions">
+            <label class="file-btn" for="fileInput">选择 TXT</label>
+            <input id="fileInput" type="file" accept=".txt,text/plain" hidden>
+            <button id="clear" type="button" class="ghost">清空</button>
+          </div>
+        </div>
+        <textarea id="input" spellcheck="false" placeholder="user@example.com|password|sso=..."></textarea>
+        <div class="toolbar">
+          <label class="inline">出口
+            <select id="exitMode">
+              <option value="direct">直连（服务器 IP）</option>
+              <option value="clash">Clash 轮换节点</option>
+            </select>
+          </label>
+          <label class="inline">连续浏览器确认暂停
+            <select id="pauseThreshold">
+              <option value="1">1 个</option>
+              <option value="2" selected>2 个</option>
+              <option value="3">3 个</option>
+              <option value="5">5 个</option>
+            </select>
+          </label>
+          <label class="inline">并发
+            <select id="concurrency">
+              <option value="1">1（推荐）</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="5">5</option>
+            </select>
+          </label>
+          <span class="dot" id="lineCount">0 行</span>
+          <button id="start" type="button" class="primary">开始迁移</button>
+        </div>
+        <p class="hint" id="clashInfo"></p>
+        <div class="progress-bar" aria-hidden="true"><div id="bar" class="bar-fill"></div></div>
+        <div class="progress-line">
+          <p id="progress" class="progress-text">尚未开始</p>
+          <button id="resume" type="button" class="primary" hidden>继续剩余</button>
+        </div>
+        <div id="notice" class="notice" hidden></div>
+        <p class="hint warn">凭据只保存在本机 Magpie 私有目录，页面与日志不显示 token。迁移后请停止在其他客户端同时使用同一账号的 Grok Build 凭据（refresh token 会轮换）。</p>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>迁移结果</h2>
+          <span class="dot" id="summary"></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>行</th><th>账号</th><th>出口</th><th>状态</th><th>说明</th></tr></thead>
+            <tbody id="rows"><tr><td colspan="5" class="empty">还没有迁移任务</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>当前 Grok Build（grok）账号</h2>
+          <button id="refresh" type="button" class="ghost">刷新</button>
+        </div>
+        <div id="accounts" class="accounts muted">加载中…</div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

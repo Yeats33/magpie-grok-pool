@@ -1,0 +1,53 @@
+{
+  "name": "magpie-grok-pool",
+  "version": "0.1.0",
+  "description": "Magpie provider plugin: Grok Web and Grok Console SSO account pools with a 号池 management page.",
+  "type": "module",
+  "main": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "lib/",
+    "gui/",
+    "vendor/",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "grok",
+    "grok-web",
+    "grok-console",
+    "sso",
+    "batch-import"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node --check index.mjs && node --check lib/common.mjs && node --check lib/catalog.mjs && node --check lib/pool.mjs && node --check lib/web-client.mjs && node --check lib/console-client.mjs && node --check lib/console-helper.mjs && node --check lib/gui-service.mjs && node --check gui/app.js && node --check gui/entry.js"
+  },
+  "magpie": {
+    "name": "Grok 号池",
+    "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij48cmVjdCB3aWR0aD0iNjQiIGhlaWdodD0iNjQiIHJ4PSIxNiIgZmlsbD0iIzBmMTcyYSIvPjxwYXRoIGQ9Ik0xNiAxN2wxMiAxNS0xMiAxNWg4bDgtMTAgOCAxMGg4TDM2IDMybDEyLTE1aC04bC04IDEwLTgtMTB6IiBmaWxsPSIjZmZmIi8+PGNpcmNsZSBjeD0iNDkiIGN5PSIxNSIgcj0iNyIgZmlsbD0iIzIyYzU1ZSIvPjwvc3ZnPg==",
+    "summary": {
+      "en": "Grok SSO pool: manage Grok Web and Grok Console accounts, plus a separate Grok Build migration tab.",
+      "zh": "Grok 号池：管理 Grok Web / Grok Console 的 SSO 账号，并独立保留 Grok Build 迁移（写入已有 grok 供应商）。"
+    },
+    "page": {
+      "title": "Grok 号池",
+      "titles": {
+        "zh": "Grok 号池",
+        "zh-TW": "Grok 號池"
+      },
+      "file": "gui/entry.html",
+      "service": {
+        "port": 37987,
+        "option": "port"
+      },
+      "keepAlive": true
+    }
+  }
+}

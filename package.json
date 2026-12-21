@@ -1,12 +1,16 @@
 {
   "name": "magpie-grok-pool",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Magpie provider plugin: merged Web/Console SSO account pool, atomic SSO/Build migration and read-only Build pool.",
   "type": "module",
   "main": "./index.mjs",
+  "bin": {
+    "magpie-grok-x-search": "./bin/x-search-mcp.mjs"
+  },
   "files": [
     "index.mjs",
     "lib/",
+    "bin/",
     "gui/",
     "vendor/",
     "README.md",
@@ -27,7 +31,7 @@
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "check": "node --check index.mjs && node --check lib/common.mjs && node --check lib/catalog.mjs && node --check lib/pool.mjs && node --check lib/web-client.mjs && node --check lib/console-client.mjs && node --check lib/console-helper.mjs && node --check lib/gui-service.mjs && node --check gui/app.js && node --check gui/entry.js"
+    "check": "node --check index.mjs && node --check lib/common.mjs && node --check lib/catalog.mjs && node --check lib/pool.mjs && node --check lib/web-client.mjs && node --check lib/console-client.mjs && node --check lib/console-helper.mjs && node --check lib/gui-service.mjs && node --check lib/x-search.mjs && node --check bin/x-search-mcp.mjs && node --check gui/app.js && node --check gui/entry.js"
   },
   "magpie": {
     "name": "Grok 号池",

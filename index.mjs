@@ -62,6 +62,17 @@ function ensurePageService(ctx, options = {}) {
   });
 }
 
+export function autoCreateApiKeyEnabled(options = {}, env = process.env) {
+  const envAutoCreate = String(env?.GROK_CONSOLE_AUTO_CREATE_API_KEY || "").trim().toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(options, "autoCreateApiKey")) {
+    return options.autoCreateApiKey !== false;
+  }
+  if (Object.prototype.hasOwnProperty.call(options, "provisionApiKey")) {
+    return options.provisionApiKey !== false;
+  }
+  return !["0", "false", "no", "off"].includes(envAutoCreate);
+}
+
 async function logInfo(ctx, message, level = "info") {
   try {
     await ctx?.client?.app?.log?.({ body: { service: "grok-pool", level, message } });
@@ -280,6 +291,7 @@ export const GrokWebPlugin = async (ctx = {}, options = {}) => {
 // ---------------------------------------------------------------------------
 export const GrokConsolePlugin = async (ctx = {}, options = {}) => {
   ensurePageService(ctx, options);
+  const autoCreateApiKey = autoCreateApiKeyEnabled(options);
   return {
     async config(cfg) {
       cfg.provider ??= {};
@@ -314,7 +326,10 @@ export const GrokConsolePlugin = async (ctx = {}, options = {}) => {
                 if (Object.keys(md).length) await patchCurrentAuth(ctx?.client, CONSOLE_PROVIDER, latest, md);
               }
             };
-            return handleConsoleResponsesFetch(request, current, { saveAuth });
+            return handleConsoleResponsesFetch(request, current, {
+              saveAuth,
+              provisionApiKey: autoCreateApiKey,
+            });
           },
         };
       },

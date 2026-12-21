@@ -1,6 +1,6 @@
 {
   "name": "magpie-grok-pool",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Magpie provider plugin: merged Web/Console SSO account pool, atomic SSO/Build migration and read-only Build pool.",
   "type": "module",
   "main": "./index.mjs",

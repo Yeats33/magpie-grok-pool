@@ -17,16 +17,16 @@ function authFile(rows) {
   mkdirSync(dir, { recursive: true });
   const file = join(dir, "plugin-auth.json");
   const auth = {};
-  for (const [key, email, sso] of rows) {
+  for (const [key, email, sso, provider = "grok-console"] of rows) {
     auth[key] = {
       type: "api",
       key: "grok-sso",
       accountId: email,
       metadata: {
-        provider: "grok-console",
+        provider,
         email,
         sso,
-        apiKeyId: `key-${email}`,
+        ...(provider === "grok-console" ? { apiKeyId: `key-${email}` } : {}),
       },
     };
   }
@@ -81,11 +81,13 @@ test("extractXSearchResults keeps real X citations and rejects unrelated domains
     url: "https://x.com/example/status/1",
     author: "example",
     time: "2025-12-20T12:00:00.000Z",
+    title: null,
     text: "one",
   }, {
     url: "https://twitter.com/citation-user/status/2",
     author: "citation-user",
     time: "2026-12-20T12:00:00.000Z",
+    title: null,
     text: "citation",
   }]);
 });
@@ -144,6 +146,105 @@ test("x_search reads Console pool accounts, rotates, and applies account/date fi
   });
 });
 
+test("x_search uses one selected Grok Web account through Chat Completions", async () => {
+  const file = authFile([
+    ["grok-web#aaa", "web@example.com", "sso-web", "grok-web"],
+  ]);
+  const seen = [];
+  const service = createXSearchService({
+    authFile: file,
+    requester: async () => {
+      throw new Error("Console requester must not be used");
+    },
+    webRequester: async ({ request, account }) => {
+      const body = await request.json();
+      seen.push({
+        url: request.url,
+        email: account.email,
+        provider: account.provider,
+        body,
+      });
+      return Response.json({
+        choices: [{
+          message: {
+            role: "assistant",
+            content: JSON.stringify({
+              results: [{
+                url: "https://x.com/web/status/987654321",
+                author: "@web",
+                time: "2026-12-21T12:00:00Z",
+                title: "Web result",
+                text: "Public post",
+              }],
+            }),
+          },
+        }],
+      });
+    },
+  });
+  const result = await service.search({
+    provider: "grok-web",
+    account: "web@example.com",
+    query: "public X query",
+    limit: 1,
+  });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].url, "https://grok.com/v1/chat/completions");
+  assert.equal(seen[0].provider, "grok-web");
+  assert.equal(seen[0].body.model, "grok-chat-fast");
+  assert.equal(seen[0].body.stream, false);
+  assert.match(seen[0].body.messages[0].content, /"results":\[\{"url"/);
+  assert.equal(result.account.provider, "grok-web");
+  assert.deepEqual(result.results[0], {
+    url: "https://x.com/web/status/987654321",
+    author: "@web",
+    time: "2026-12-21T12:00:00.000Z",
+    title: "Web result",
+    text: "Public post",
+  });
+});
+
+test("Web chat errors do not retry across accounts or switch to Console", async () => {
+  const file = authFile([
+    ["grok-web#aaa", "a@example.com", "fake-a", "grok-web"],
+    ["grok-web#bbb", "b@example.com", "fake-b", "grok-web"],
+    ["grok-console#ccc", "c@example.com", "fake-c"],
+  ]);
+  const calls = [];
+  const service = createXSearchService({
+    authFile: file,
+    provider: "grok-web",
+    webRequester: async () => {
+      calls.push("web");
+      return Response.json({ error: { code: "unavailable" } }, { status: 503 });
+    },
+    requester: async () => {
+      calls.push("console");
+      return responseFor();
+    },
+  });
+  await assert.rejects(service.search({ query: "public" }), { code: "upstream_error" });
+  await assert.rejects(service.search({ query: "public", provider: "unknown" }), { code: "invalid_request" });
+  await assert.rejects(service.search({ query: "public", account: 7 }), { code: "invalid_request" });
+  assert.deepEqual(calls, ["web"]);
+  const result = await service.search({ query: "public", provider: "grok-console" });
+  assert.equal(result.account.provider, "grok-console");
+  assert.deepEqual(calls, ["web", "console"]);
+});
+
+test("Web chat accepts missing fields and excludes malformed post links", () => {
+  const results = [
+    { url: "https://x.com/example/status/1" },
+    { url: "https://x.com/example/status/2fake" },
+    { url: "https://other@x.com/example/status/3" },
+    { url: "https://x.com/extra/example/status/4" },
+  ];
+  const payload = { choices: [{ message: { content: JSON.stringify({ results }) } }] };
+  assert.deepEqual(extractXSearchResults(payload, 10), [{
+    url: results[0].url, author: "example", time: null, title: null, text: null,
+  }]);
+});
+
 test("x_search MCP exposes one read-only tool and structured content", async () => {
   const file = authFile([["grok-console#aaa", "a@example.com", "sso-a"]]);
   const service = createXSearchService({
@@ -159,6 +260,8 @@ test("x_search MCP exposes one read-only tool and structured content", async () 
     params: { name: "x_search", arguments: { query: "OpenAI", limit: 1 } },
   }, service);
   assert.equal(called.result.isError, false);
+  assert.deepEqual(called.result.structuredContent.account, { provider: "grok-console" });
+  assert.doesNotMatch(JSON.stringify(called.result), /a@example\.com|grok-console#aaa/);
   assert.equal(called.result.structuredContent.results[0].url, "https://x.com/openai/status/123456789");
 });
 
